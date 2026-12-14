@@ -1,7 +1,8 @@
 import {
   CATEGORIES, toCents, formatRM, lineTotal, cartItems, cartTotal,
-  isoDate, shiftMonth, monthSummary,
+  isoDate, shiftMonth, monthSummary, monthlyTrend,
 } from './logic.js';
+import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js';
 import { createStore } from './store.js';
 import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js';
 
@@ -66,7 +67,6 @@ const screens = {
     const [tx, items] = await Promise.all([store.list('transactions'), store.list('grocery_items')]);
     const s = monthSummary(tx, state.month);
     const toBuy = items.filter((i) => i.on_list).length;
-    const max = s.categories[0]?.[1] ?? 0;
     return `
       ${monthPicker()}
       <section class="card hero">
@@ -79,11 +79,11 @@ const screens = {
       </div>
       <section class="card">
         <h2>Spending by category</h2>
-        ${s.categories.length ? `<ul class="bars">${s.categories.map(([name, cents]) => `
-          <li title="${esc(name)}: ${Math.round((cents / s.expense) * 100)}% of spending">
-            <span class="bar-label"><span>${esc(name)}</span><span>${esc(formatRM(cents))}</span></span>
-            <span class="bar" style="width:${(cents / max) * 100}%"></span>
-          </li>`).join('')}</ul>` : empty('No spending recorded this month.')}
+        ${s.categories.length ? donutChart(s.categories, s.expense, esc) : empty('No spending recorded this month.')}
+      </section>
+      <section class="card">
+        <h2>Last 6 months</h2>
+        ${trendChart(monthlyTrend(tx, state.month), esc)}
       </section>
       <a class="card link" href="#groceries">${toBuy} item${toBuy === 1 ? '' : 's'} on the grocery list</a>
       <section class="card">
@@ -254,6 +254,8 @@ async function render() {
 
 const actions = {
   retry: () => render(),
+  slice: (el) => selectSlice(el),
+  bar: (el) => selectMonth(el),
   month: (el) => { state.month = shiftMonth(state.month, Number(el.dataset.step)); return render(); },
   'tx-type': (el) => {
     // Redraw only the parts that change, so a typed amount is not lost.
@@ -416,6 +418,14 @@ const report = (err) => toast(err.message || 'Something went wrong');
 view.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]');
   if (el) Promise.resolve(actions[el.dataset.action](el)).catch(report);
+});
+
+// The chart columns are SVG, so give them keyboard activation ourselves.
+view.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.month-col')) {
+    e.preventDefault();
+    selectMonth(e.target);
+  }
 });
 
 view.addEventListener('submit', async (e) => {

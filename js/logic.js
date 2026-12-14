@@ -75,6 +75,15 @@ export function shiftMonth(month, step) {
   return isoDate(new Date(y, m - 1 + step, 1)).slice(0, 7);
 }
 
+/** Totals for the `count` months ending at `month`, oldest first. */
+export function monthlyTrend(transactions, month, count = 6) {
+  return Array.from({ length: count }, (_, i) => {
+    const m = shiftMonth(month, i - count + 1);
+    const { income, expense } = monthSummary(transactions, m);
+    return { month: m, income, expense };
+  });
+}
+
 export function monthSummary(transactions, month) {
   const rows = transactions.filter((t) => t.date.startsWith(month));
   let income = 0;

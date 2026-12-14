@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toCents, formatRM, parsePrice, cartTotal, monthSummary, shiftMonth } from '../js/logic.js';
+import { toCents, formatRM, parsePrice, cartTotal, monthSummary, shiftMonth, monthlyTrend } from '../js/logic.js';
 
 test('typed amounts become sen', () => {
   assert.equal(toCents('12.90'), 1290);
@@ -48,4 +48,10 @@ test('months and money formatting', () => {
   assert.equal(shiftMonth('2026-01', -1), '2025-12');
   assert.equal(shiftMonth('2026-12', 1), '2027-01');
   assert.equal(formatRM(-123450), '-RM 1,234.50');
+});
+
+test('six month trend ends at the chosen month', () => {
+  const trend = monthlyTrend([{ type: 'income', amount_cents: 100, category: 'Other', date: '2025-12-31' }], '2026-02');
+  assert.deepEqual(trend.map((m) => m.month), ['2025-09', '2025-10', '2025-11', '2025-12', '2026-01', '2026-02']);
+  assert.equal(trend[3].income, 100);
 });
