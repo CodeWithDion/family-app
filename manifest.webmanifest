@@ -1,0 +1,9 @@
+{
+  "name": "Our Family",
+  "short_name": "Family",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#fff3f7",
+  "theme_color": "#fff3f7",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

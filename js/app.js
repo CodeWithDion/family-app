@@ -1,0 +1,479 @@
+import {
+  CATEGORIES, toCents, formatRM, lineTotal, cartItems, cartTotal,
+  isoDate, shiftMonth, monthSummary,
+} from './logic.js';
+import { createStore } from './store.js';
+import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js';
+
+const view = document.getElementById('view');
+const tabs = document.getElementById('tabs');
+const toastEl = document.getElementById('toast');
+
+let store;
+const state = {
+  month: isoDate().slice(0, 7),
+  txType: 'expense',
+  scanItem: '',
+  receiptDraft: false, // true after "Finish shopping"
+  photo: null,
+};
+
+// ---------- helpers ----------
+
+// Every value placed in HTML goes through this: the data is typed by several people.
+const esc = (v) =>
+  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+let toastTimer;
+function toast(message) {
+  toastEl.textContent = message;
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (toastEl.hidden = true), 3500);
+}
+
+const options = (list, selected) =>
+  list.map((v) => `<option${v === selected ? ' selected' : ''}>${esc(v)}</option>`).join('');
+
+const niceDate = (iso) =>
+  new Date(`${iso}T00:00`).toLocaleDateString('en-MY', { day: 'numeric', month: 'short' });
+
+const monthName = (month) =>
+  new Date(`${month}-01T00:00`).toLocaleDateString('en-MY', { month: 'long', year: 'numeric' });
+
+const monthPicker = () => `
+  <div class="month">
+    <button class="ghost" data-action="month" data-step="-1" aria-label="Previous month">‹</button>
+    <strong>${esc(monthName(state.month))}</strong>
+    <button class="ghost" data-action="month" data-step="1" aria-label="Next month">›</button>
+  </div>`;
+
+const empty = (text) => `<p class="empty">${esc(text)}</p>`;
+
+const txRow = (t, deletable) => `
+  <li>
+    <div class="grow"><strong>${esc(t.note || t.category)}</strong><small>${esc(t.category)} · ${esc(niceDate(t.date))}</small></div>
+    <span class="amount ${t.type}">${t.type === 'income' ? '+' : '−'} ${esc(formatRM(t.amount_cents))}</span>
+    ${deletable ? `<button class="ghost" data-action="delete-tx" data-id="${esc(t.id)}" aria-label="Delete">✕</button>` : ''}
+  </li>`;
+
+const newestFirst = (rows) => [...rows].sort((a, b) => b.date.localeCompare(a.date));
+
+// ---------- screens ----------
+
+const screens = {
+  async home() {
+    const [tx, items] = await Promise.all([store.list('transactions'), store.list('grocery_items')]);
+    const s = monthSummary(tx, state.month);
+    const toBuy = items.filter((i) => i.on_list).length;
+    const max = s.categories[0]?.[1] ?? 0;
+    return `
+      ${monthPicker()}
+      <section class="card hero">
+        <small>Left this month</small>
+        <div class="big ${s.balance < 0 ? 'negative' : ''}">${esc(formatRM(s.balance))}</div>
+      </section>
+      <div class="tiles">
+        <section class="card"><small>Income</small><div class="value">${esc(formatRM(s.income))}</div></section>
+        <section class="card"><small>Expenses</small><div class="value">${esc(formatRM(s.expense))}</div></section>
+      </div>
+      <section class="card">
+        <h2>Spending by category</h2>
+        ${s.categories.length ? `<ul class="bars">${s.categories.map(([name, cents]) => `
+          <li title="${esc(name)}: ${Math.round((cents / s.expense) * 100)}% of spending">
+            <span class="bar-label"><span>${esc(name)}</span><span>${esc(formatRM(cents))}</span></span>
+            <span class="bar" style="width:${(cents / max) * 100}%"></span>
+          </li>`).join('')}</ul>` : empty('No spending recorded this month.')}
+      </section>
+      <a class="card link" href="#groceries">${toBuy} item${toBuy === 1 ? '' : 's'} on the grocery list</a>
+      <section class="card">
+        <h2>Recent</h2>
+        ${s.rows.length ? `<ul class="list">${newestFirst(s.rows).slice(0, 5).map((t) => txRow(t, false)).join('')}</ul>` : empty('Nothing yet.')}
+      </section>
+      ${store.mode === 'local' ? `
+        <section class="card note">
+          <p>Trying it out: data is saved on this device only.</p>
+          <div class="row">
+            <button class="secondary" data-action="reset" data-empty="1">Clear all data</button>
+            <button class="secondary" data-action="reset" data-empty="">Restore samples</button>
+          </div>
+        </section>` : ''}`;
+  },
+
+  async money() {
+    const tx = await store.list('transactions');
+    const s = monthSummary(tx, state.month);
+    return `
+      <form class="card" data-form="tx">
+        <div class="segmented">
+          ${['expense', 'income'].map((t) => `<button type="button" data-action="tx-type" data-type="${t}" aria-pressed="${state.txType === t}">${t === 'expense' ? 'Expense' : 'Income'}</button>`).join('')}
+        </div>
+        <label>Amount (RM)<input name="amount" inputmode="decimal" placeholder="0.00" required></label>
+        <label>Category<select name="category">${options(CATEGORIES[state.txType])}</select></label>
+        <label>Note<input name="note" maxlength="80" placeholder="Optional"></label>
+        <label>Date<input name="date" type="date" value="${isoDate()}" required></label>
+        <button>Add ${state.txType}</button>
+      </form>
+      ${monthPicker()}
+      <section class="card">
+        ${s.rows.length ? `<ul class="list">${newestFirst(s.rows).map((t) => txRow(t, !t.receipt_id)).join('')}</ul>` : empty('No records this month.')}
+        ${s.rows.some((t) => t.receipt_id) ? '<small>Entries from receipts are deleted on the Receipts screen.</small>' : ''}
+      </section>`;
+  },
+
+  async groceries() {
+    const items = (await store.list('grocery_items')).filter((i) => i.on_list);
+    return `
+      <form class="card row" data-form="item">
+        <input class="grow" name="name" maxlength="60" placeholder="Add an item" aria-label="Item name" required>
+        <input class="qty" name="qty" type="number" min="0.1" step="any" value="1" aria-label="Quantity" required>
+        <button>Add</button>
+      </form>
+      <section class="card">
+        ${items.length ? `<ul class="list">${items.map((i) => `
+          <li>
+            <div class="grow"><strong>${esc(i.name)}</strong>
+              <small>Qty ${esc(i.qty)}${i.price_cents != null ? ` · ✓ in trolley ${esc(formatRM(i.price_cents))}` : i.last_price_cents != null ? ` · last ${esc(formatRM(i.last_price_cents))}` : ''}</small></div>
+            <button class="secondary" data-action="price-item" data-id="${esc(i.id)}">Price</button>
+            <button class="ghost" data-action="drop-item" data-id="${esc(i.id)}" aria-label="Remove ${esc(i.name)}">✕</button>
+          </li>`).join('')}</ul>` : empty('Your list is empty.')}
+      </section>`;
+  },
+
+  async scan() {
+    const items = (await store.list('grocery_items')).filter((i) => i.on_list);
+    const cart = cartItems(items);
+    const pending = items.filter((i) => i.price_cents == null);
+    const current = pending.find((i) => i.id === state.scanItem);
+    return `
+      <section class="card total">
+        <small>Running total · ${cart.length} item${cart.length === 1 ? '' : 's'}</small>
+        <div class="big">${esc(formatRM(cartTotal(items)))}</div>
+      </section>
+      <form class="card" data-form="price">
+        <label>Item
+          <select name="item">
+            <option value="">Something not on the list…</option>
+            ${pending.map((i) => `<option value="${esc(i.id)}"${i === current ? ' selected' : ''}>${esc(i.name)}</option>`).join('')}
+          </select>
+        </label>
+        <label data-new-name ${current ? 'hidden' : ''}>Item name<input name="name" maxlength="60" placeholder="What is it?"></label>
+        <div class="camera" hidden><video playsinline muted></video><div class="aim"></div></div>
+        <div class="row">
+          <button type="button" class="secondary grow" data-action="camera">Open camera</button>
+          <button type="button" class="grow" data-action="read" hidden>Read price</button>
+        </div>
+        <small data-hint>Point the box at the price, or type it below.</small>
+        <div class="row">
+          <label class="grow">Price (RM)<input name="price" inputmode="decimal" placeholder="0.00" required></label>
+          <label class="qty">Qty<input name="qty" type="number" min="0.1" step="any" value="${esc(current?.qty ?? 1)}" required></label>
+        </div>
+        <button>Add to total</button>
+      </form>
+      <section class="card">
+        <h2>In the trolley</h2>
+        ${cart.length ? `<ul class="list">${cart.map((i) => `
+          <li>
+            <div class="grow"><strong>${esc(i.name)}</strong><small>${esc(i.qty)} × ${esc(formatRM(i.price_cents))}</small></div>
+            <span class="amount">${esc(formatRM(lineTotal(i.price_cents, i.qty)))}</span>
+            <button class="ghost" data-action="unprice" data-id="${esc(i.id)}" aria-label="Take out ${esc(i.name)}">✕</button>
+          </li>`).join('')}</ul>
+          <button data-action="finish">Finish shopping</button>` : empty('Nothing priced yet.')}
+      </section>`;
+  },
+
+  async receipts() {
+    const [receipts, items] = await Promise.all([store.list('receipts'), store.list('grocery_items')]);
+    const cart = state.receiptDraft ? cartItems(items) : [];
+    const rows = await Promise.all(
+      newestFirst(receipts).map(async (r) => ({ ...r, url: await store.photoURL(r).catch(() => null) })),
+    );
+    return `
+      <form class="card" data-form="receipt">
+        <h2>${cart.length ? 'Save this shopping trip' : 'Add a receipt'}</h2>
+        <label>Shop<input name="shop" maxlength="60" required></label>
+        <label>Total paid (RM)<input name="total" inputmode="decimal" placeholder="0.00" value="${cart.length ? (cartTotal(items) / 100).toFixed(2) : ''}" required></label>
+        <label>Category<select name="category">${options(CATEGORIES.expense, 'Groceries')}</select></label>
+        <label>Date<input name="date" type="date" value="${isoDate()}" required></label>
+        <label>Photo of receipt<input name="photo" type="file" accept="image/*"></label>
+        <img class="preview" alt="Receipt preview" ${state.photo ? `src="${esc(state.photo)}"` : 'hidden'}>
+        <button>Save receipt and record expense</button>
+        ${cart.length ? '<button type="button" class="secondary" data-action="cancel-draft">Not from this trolley</button>' : ''}
+      </form>
+      <section class="card">
+        <h2>Saved receipts</h2>
+        ${rows.length ? `<ul class="list">${rows.map((r) => `
+          <li class="receipt">
+            <details class="grow">
+              <summary><strong>${esc(r.shop)}</strong><small>${esc(niceDate(r.date))} · ${esc(formatRM(r.total_cents))}</small></summary>
+              ${r.items?.length ? `<ul>${r.items.map((i) => `<li>${esc(i.name)} — ${esc(i.qty)} × ${esc(formatRM(i.price_cents))}</li>`).join('')}</ul>` : ''}
+              ${r.url ? `<img src="${esc(r.url)}" alt="Receipt from ${esc(r.shop)}">` : '<small>No photo.</small>'}
+            </details>
+            <button class="ghost" data-action="delete-receipt" data-id="${esc(r.id)}" aria-label="Delete receipt">✕</button>
+          </li>`).join('')}</ul>` : empty('No receipts yet.')}
+      </section>`;
+  },
+
+  signin: async () => `
+    <form class="card" data-form="signin">
+      <h2>Family sign in</h2>
+      <label>Email<input name="email" type="email" autocomplete="username" required></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <button>Sign in</button>
+    </form>`,
+};
+
+// ---------- routing ----------
+
+let renderCount = 0;
+async function render() {
+  const mine = ++renderCount;
+  stopCamera();
+  try {
+    const signedIn = await store.signedIn();
+    let name = location.hash.slice(1) || 'home';
+    if (!Object.hasOwn(screens, name) || name === 'signin') name = 'home';
+    if (!signedIn) name = 'signin';
+    const html = await screens[name]();
+    if (mine !== renderCount) return; // a newer render has started
+    view.innerHTML = html;
+    tabs.hidden = !signedIn;
+    document.getElementById('title').textContent =
+      { home: 'Home', money: 'Money', groceries: 'Groceries', scan: 'Scanner', receipts: 'Receipts', signin: 'Welcome' }[name];
+    document.getElementById('signout').hidden = !(signedIn && store.mode === 'supabase');
+    for (const a of tabs.querySelectorAll('a')) {
+      a.toggleAttribute('aria-current', a.hash === `#${name}`);
+    }
+  } catch (err) {
+    if (mine !== renderCount) return;
+    view.innerHTML = `<section class="card"><p>Could not load: ${esc(err.message)}</p><button data-action="retry">Try again</button></section>`;
+  }
+}
+
+// ---------- actions ----------
+
+const actions = {
+  retry: () => render(),
+  month: (el) => { state.month = shiftMonth(state.month, Number(el.dataset.step)); return render(); },
+  'tx-type': (el) => {
+    // Redraw only the parts that change, so a typed amount is not lost.
+    state.txType = el.dataset.type;
+    const form = el.closest('form');
+    for (const b of form.querySelectorAll('[data-type]')) b.setAttribute('aria-pressed', b === el);
+    form.category.innerHTML = options(CATEGORIES[state.txType]);
+    form.querySelector('button:not([type])').textContent = `Add ${state.txType}`;
+  },
+  'delete-tx': async (el) => {
+    if (!confirm('Delete this record?')) return;
+    await store.remove('transactions', el.dataset.id);
+    await render();
+  },
+  'price-item': (el) => { state.scanItem = el.dataset.id; location.hash = 'scan'; },
+  'drop-item': async (el) => {
+    // Kept (off the list) so the last price is remembered next time.
+    await store.update('grocery_items', el.dataset.id, { on_list: false, price_cents: null });
+    await render();
+  },
+  unprice: async (el) => {
+    await store.update('grocery_items', el.dataset.id, { price_cents: null });
+    await render();
+  },
+  finish: () => { state.receiptDraft = true; location.hash = 'receipts'; },
+  'cancel-draft': () => { state.receiptDraft = false; return render(); },
+  camera: async (el) => {
+    const form = el.closest('form');
+    const box = form.querySelector('.camera');
+    box.hidden = false;
+    try {
+      if (!(await startCamera(box.querySelector('video')))) return;
+      el.hidden = true;
+      form.querySelector('[data-action="read"]').hidden = false;
+    } catch (err) {
+      box.hidden = true;
+      toast(err.name === 'NotAllowedError' ? 'Camera permission was refused. Type the price instead.' : `Camera: ${err.message}`);
+    }
+  },
+  read: async (el) => {
+    const form = el.closest('form');
+    const hint = form.querySelector('[data-hint]');
+    const shot = captureAim(form.querySelector('video'));
+    if (!shot) return toast('The camera is still starting.');
+    el.disabled = true;
+    hint.textContent = 'Reading… the first time takes a little longer.';
+    try {
+      const result = await readPrice(shot);
+      if (!result) {
+        hint.textContent = 'No price found. Move closer and try again, or type it.';
+        return;
+      }
+      form.price.value = (result.cents / 100).toFixed(2);
+      hint.textContent = result.guessed
+        ? '⚠️ The decimal point was not clear. Check the price before adding.'
+        : 'Check the price, then tap “Add to total”.';
+    } finally {
+      el.disabled = false;
+    }
+  },
+  'delete-receipt': async (el) => {
+    if (!confirm('Delete this receipt and its expense?')) return;
+    const receipt = (await store.list('receipts')).find((r) => r.id === el.dataset.id);
+    if (receipt) await store.deleteReceipt(receipt);
+    await render();
+  },
+  reset: async (el) => {
+    const clearing = Boolean(el.dataset.empty);
+    if (!confirm(clearing ? 'Erase all data on this device?' : 'Replace everything on this device with sample data?')) return;
+    await store.reset(clearing);
+    await render();
+  },
+};
+
+/** Add to the list, reusing an earlier item of the same name (keeps its last price). */
+async function putOnList(name, qty) {
+  const items = await store.list('grocery_items');
+  const old = items.find((i) => i.name.toLowerCase() === name.toLowerCase());
+  if (!old) {
+    return store.insert('grocery_items', { name, qty, on_list: true, price_cents: null, last_price_cents: null });
+  }
+  const patch = { qty, on_list: true };
+  if (!old.on_list) patch.price_cents = null;
+  await store.update('grocery_items', old.id, patch);
+  return { ...old, ...patch };
+}
+
+const forms = {
+  async tx(form, data) {
+    const amount_cents = toCents(data.amount);
+    if (!amount_cents) return toast('Enter an amount such as 12.50');
+    await store.insert('transactions', {
+      type: state.txType, amount_cents, category: data.category,
+      note: data.note.trim(), date: data.date, receipt_id: null,
+    });
+    state.month = data.date.slice(0, 7);
+    toast('Saved');
+    await render();
+  },
+  async item(form, data) {
+    if (!data.name.trim()) return toast('Type the item name');
+    await putOnList(data.name.trim(), Number(data.qty));
+    await render();
+    view.querySelector('[data-form="item"] [name="name"]')?.focus();
+  },
+  async price(form, data) {
+    const price_cents = toCents(data.price);
+    if (!price_cents) return toast('Enter a price such as 4.90');
+    let id = data.item;
+    if (!id) {
+      if (!data.name.trim()) return toast('Type the item name');
+      id = (await putOnList(data.name.trim(), Number(data.qty))).id;
+    }
+    await store.update('grocery_items', id, { price_cents, qty: Number(data.qty) });
+    state.scanItem = '';
+    await render();
+  },
+  async receipt(form, data) {
+    const total_cents = toCents(data.total);
+    if (!total_cents) return toast('Enter the total paid');
+    if (!data.shop.trim()) return toast('Type the shop name');
+    const cart = state.receiptDraft ? cartItems(await store.list('grocery_items')) : [];
+    await store.checkout({
+      shop: data.shop.trim(), date: data.date, total_cents, category: data.category,
+      items: cart.map(({ name, qty, price_cents }) => ({ name, qty, price_cents })),
+      item_ids: cart.map((i) => i.id),
+      photo: state.photo,
+    });
+    state.photo = null;
+    state.receiptDraft = false;
+    state.month = data.date.slice(0, 7);
+    toast('Receipt saved and expense recorded');
+    await render();
+  },
+  async signin(form, data) {
+    await store.signIn(data.email, data.password);
+    if (!(await store.isFamily())) {
+      await store.signOut();
+      return toast('This account is not on the family list.');
+    }
+    await render();
+  },
+};
+
+/** Shrink a phone photo so it uploads quickly and fits the free storage. */
+async function shrinkPhoto(file) {
+  const image = await createImageBitmap(file);
+  const scale = Math.min(1, 1200 / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(image.width * scale);
+  canvas.height = Math.round(image.height * scale);
+  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.7);
+}
+
+// ---------- events ----------
+
+const report = (err) => toast(err.message || 'Something went wrong');
+
+view.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]');
+  if (el) Promise.resolve(actions[el.dataset.action](el)).catch(report);
+});
+
+view.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  if (form.dataset.busy) return; // ignore double taps
+  form.dataset.busy = '1';
+  try {
+    await forms[form.dataset.form](form, Object.fromEntries(new FormData(form)));
+  } catch (err) {
+    report(err);
+  } finally {
+    delete form.dataset.busy;
+  }
+});
+
+view.addEventListener('change', async (e) => {
+  const el = e.target;
+  if (el.name === 'item' && el.tagName === 'SELECT') {
+    state.scanItem = el.value;
+    el.form.querySelector('[data-new-name]').hidden = Boolean(el.value);
+    const items = await store.list('grocery_items');
+    el.form.qty.value = items.find((i) => i.id === el.value)?.qty ?? 1;
+  }
+  if (el.name === 'photo') {
+    const preview = el.form.querySelector('.preview');
+    try {
+      state.photo = el.files[0] ? await shrinkPhoto(el.files[0]) : null;
+    } catch {
+      state.photo = null;
+      el.value = '';
+      toast('That file could not be read as a photo.');
+    }
+    preview.hidden = !state.photo;
+    if (state.photo) preview.src = state.photo;
+  }
+});
+
+document.getElementById('signout').addEventListener('click', () => store.signOut().then(render).catch(report));
+window.addEventListener('hashchange', () => {
+  if (location.hash !== '#receipts') state.photo = null;
+  window.scrollTo(0, 0);
+  render();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopCamera();
+  // Refresh to pick up other family members' changes, unless someone is mid-typing.
+  else if (!view.querySelector('input:focus, select:focus') && ['', '#home', '#groceries'].includes(location.hash)) render();
+  else if (location.hash === '#scan') {
+    const box = view.querySelector('.camera');
+    if (box) {
+      box.hidden = true;
+      view.querySelector('[data-action="camera"]').hidden = false;
+      view.querySelector('[data-action="read"]').hidden = true;
+    }
+  }
+});
+
+createStore()
+  .then((s) => { store = s; return render(); })
+  .catch((err) => { view.innerHTML = `<section class="card">Could not start: ${esc(err.message)}</section>`; });
