@@ -2,10 +2,10 @@ import {
   CATEGORIES, toCents, formatRM, lineTotal, cartItems, cartTotal,
   isoDate, shiftMonth, monthSummary, monthlyTrend,
   PERIODS, PERIOD_NAMES, periodStart, shiftPeriod, periodLabel, formatDate, autoSlash, parseDateInput,
-} from './logic.js?v=7';
-import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=7';
-import { createStore } from './store.js?v=7';
-import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=7';
+} from './logic.js?v=8';
+import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=8';
+import { createStore } from './store.js?v=8';
+import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=8';
 
 const view = document.getElementById('view');
 const tabs = document.getElementById('tabs');
@@ -200,7 +200,12 @@ const screens = {
 
   async groceries() {
     const items = (await store.list('grocery_items')).filter((i) => i.on_list);
+    const priced = cartItems(items).length;
     return `
+      <section class="card total">
+        <small>Total · ${priced} of ${items.length} item${items.length === 1 ? '' : 's'} priced</small>
+        <div class="big">${esc(formatRM(cartTotal(items)))}</div>
+      </section>
       <form class="card row" data-form="item">
         <input class="grow" name="name" maxlength="60" placeholder="Add an item" aria-label="Item name" required>
         <input class="qty" name="qty" type="number" min="0.1" step="any" value="1" aria-label="Quantity" required>

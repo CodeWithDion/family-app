@@ -1,6 +1,6 @@
 // One interface, two back ends: this device (sample data) or Supabase (shared).
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=7';
-import { isoDate, periodStart } from './logic.js?v=7';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=8';
+import { isoDate, periodStart } from './logic.js?v=8';
 
 const KEY = 'family-app-v1';
 const TABLES = ['transactions', 'grocery_items', 'receipts', 'todos'];
