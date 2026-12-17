@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toCents, formatRM, parsePrice, cartTotal, monthSummary, shiftMonth, monthlyTrend, periodStart, shiftPeriod, periodLabel } from '../js/logic.js';
+import { toCents, formatRM, parsePrice, cartTotal, monthSummary, shiftMonth, monthlyTrend, periodStart, shiftPeriod, periodLabel, formatDate, autoSlash, parseDateInput } from '../js/logic.js';
 
 test('typed amounts become sen', () => {
   assert.equal(toCents('12.90'), 1290);
@@ -72,5 +72,20 @@ test('to-do periods', () => {
   assert.equal(shiftPeriod('year', '2026-12-17', -1), '2025-01-01');
   assert.equal(periodLabel('month', '2026-12-17'), 'December 2026');
   assert.equal(periodLabel('year', '2026-12-17'), '2026');
-  assert.match(periodLabel('week', '2026-12-17'), /^14 Dec – 20 Dec 2026$/);
+  assert.equal(periodLabel('week', '2026-12-17'), '14/12/2026 – 20/12/2026');
+  assert.equal(periodLabel('day', '2026-12-17'), 'Thu, 17/12/2026');
+});
+
+test('dates are dd/MM/yyyy', () => {
+  assert.equal(formatDate('2026-12-07'), '07/12/2026');
+  assert.equal(formatDate(''), '');
+  assert.equal(autoSlash('1712'), '17/12');
+  assert.equal(autoSlash('17122026999'), '17/12/2026');
+  assert.equal(autoSlash('17/12/20'), '17/12/20');
+  assert.equal(parseDateInput('17/12/2026'), '2026-12-17');
+  assert.equal(parseDateInput('7/1/2026'), '2026-01-07');
+  assert.equal(parseDateInput('29/02/2028'), '2028-02-29');
+  for (const bad of ['', '31/02/2026', '29/02/2027', '12/17/2026', '17-12-2026', '17/12/26', '00/01/2026']) {
+    assert.equal(parseDateInput(bad), null, bad);
+  }
 });

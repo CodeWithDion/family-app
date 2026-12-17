@@ -64,6 +64,29 @@ export function cartTotal(items) {
   return cartItems(items).reduce((sum, i) => sum + lineTotal(i.price_cents, i.qty), 0);
 }
 
+/** "2026-12-17" -> "17/12/2026" (how every date is shown). */
+export function formatDate(iso) {
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+/** What the user types while entering a date: digits only, slashes added for them. */
+export function autoSlash(text) {
+  const d = String(text).replace(/\D/g, '').slice(0, 8);
+  return d.slice(0, 2) + (d.length > 2 ? `/${d.slice(2, 4)}` : '') + (d.length > 4 ? `/${d.slice(4)}` : '');
+}
+
+/** "17/12/2026" or "7/1/2026" -> "2026-12-17"; null unless it is a real date. */
+export function parseDateInput(text) {
+  const m = String(text).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return null;
+  const [day, month, year] = m.slice(1).map(Number);
+  const date = new Date(year, month - 1, day);
+  const real = date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+  return real && year >= 1900 && year <= 2100 ? isoDate(date) : null;
+}
+
 /** Local calendar date as YYYY-MM-DD (toISOString would give the UTC day). */
 export function isoDate(d = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');
@@ -105,10 +128,10 @@ export function shiftPeriod(period, iso, step) {
 export function periodLabel(period, iso) {
   const start = parseDate(periodStart(period, iso));
   const show = (d, options) => d.toLocaleDateString('en-MY', options);
-  if (period === 'day') return show(start, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  if (period === 'day') return `${show(start, { weekday: 'short' })}, ${formatDate(isoDate(start))}`;
   if (period === 'week') {
     const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
-    return `${show(start, { day: 'numeric', month: 'short' })} – ${show(end, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+    return `${formatDate(isoDate(start))} – ${formatDate(isoDate(end))}`;
   }
   if (period === 'month') return show(start, { month: 'long', year: 'numeric' });
   return String(start.getFullYear());

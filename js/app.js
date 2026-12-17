@@ -1,11 +1,11 @@
 import {
   CATEGORIES, toCents, formatRM, lineTotal, cartItems, cartTotal,
   isoDate, shiftMonth, monthSummary, monthlyTrend,
-  PERIODS, PERIOD_NAMES, periodStart, shiftPeriod, periodLabel,
-} from './logic.js?v=5';
-import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=5';
-import { createStore } from './store.js?v=5';
-import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=5';
+  PERIODS, PERIOD_NAMES, periodStart, shiftPeriod, periodLabel, formatDate, autoSlash, parseDateInput,
+} from './logic.js?v=6';
+import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=6';
+import { createStore } from './store.js?v=6';
+import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=6';
 
 const view = document.getElementById('view');
 const tabs = document.getElementById('tabs');
@@ -39,8 +39,16 @@ function toast(message) {
 const options = (list, selected) =>
   list.map((v) => `<option${v === selected ? ' selected' : ''}>${esc(v)}</option>`).join('');
 
-const niceDate = (iso) =>
-  new Date(`${iso}T00:00`).toLocaleDateString('en-MY', { day: 'numeric', month: 'short' });
+const niceDate = formatDate;
+
+/** A typed dd/MM/yyyy box with a calendar button (the button's own date format follows the phone). */
+const dateField = (iso = isoDate()) => `
+  <label>Date (dd/MM/yyyy)
+    <span class="datefield">
+      <input name="date" data-date inputmode="numeric" autocomplete="off" placeholder="dd/MM/yyyy" maxlength="10" value="${formatDate(iso)}" required>
+      <input type="date" class="datepick" value="${esc(iso)}" aria-label="Pick a date from the calendar" tabindex="-1">
+    </span>
+  </label>`;
 
 const monthName = (month) =>
   new Date(`${month}-01T00:00`).toLocaleDateString('en-MY', { month: 'long', year: 'numeric' });
@@ -119,7 +127,7 @@ const screens = {
         <label>Amount (RM)<input name="amount" inputmode="decimal" placeholder="0.00" required></label>
         <label>Category<select name="category">${options(CATEGORIES[state.txType])}</select></label>
         <label>Note<input name="note" maxlength="80" placeholder="Optional"></label>
-        <label>Date<input name="date" type="date" value="${isoDate()}" required></label>
+        ${dateField()}
         <button>Add ${state.txType}</button>
       </form>
       ${monthPicker()}
@@ -239,7 +247,7 @@ const screens = {
         <label>Shop<input name="shop" maxlength="60" required></label>
         <label>Total paid (RM)<input name="total" inputmode="decimal" placeholder="0.00" value="${cart.length ? (cartTotal(items) / 100).toFixed(2) : ''}" required></label>
         <label>Category<select name="category">${options(CATEGORIES.expense, 'Groceries')}</select></label>
-        <label>Date<input name="date" type="date" value="${isoDate()}" required></label>
+        ${dateField()}
         <label>Photo of receipt<input name="photo" type="file" accept="image/*"></label>
         <img class="preview" alt="Receipt preview" ${state.photo ? `src="${esc(state.photo)}"` : 'hidden'}>
         <button>Save receipt and record expense</button>
@@ -406,12 +414,14 @@ async function putOnList(name, qty) {
 const forms = {
   async tx(form, data) {
     const amount_cents = toCents(data.amount);
+    const date = parseDateInput(data.date);
+    if (!date) return toast('Enter the date as dd/MM/yyyy');
     if (!amount_cents) return toast('Enter an amount such as 12.50');
     await store.insert('transactions', {
       type: state.txType, amount_cents, category: data.category,
-      note: data.note.trim(), date: data.date, receipt_id: null,
+      note: data.note.trim(), date, receipt_id: null,
     });
-    state.month = data.date.slice(0, 7);
+    state.month = date.slice(0, 7);
     toast('Saved');
     await render();
   },
@@ -444,18 +454,20 @@ const forms = {
   },
   async receipt(form, data) {
     const total_cents = toCents(data.total);
+    const date = parseDateInput(data.date);
+    if (!date) return toast('Enter the date as dd/MM/yyyy');
     if (!total_cents) return toast('Enter the total paid');
     if (!data.shop.trim()) return toast('Type the shop name');
     const cart = state.receiptDraft ? cartItems(await store.list('grocery_items')) : [];
     await store.checkout({
-      shop: data.shop.trim(), date: data.date, total_cents, category: data.category,
+      shop: data.shop.trim(), date, total_cents, category: data.category,
       items: cart.map(({ name, qty, price_cents }) => ({ name, qty, price_cents })),
       item_ids: cart.map((i) => i.id),
       photo: state.photo,
     });
     state.photo = null;
     state.receiptDraft = false;
-    state.month = data.date.slice(0, 7);
+    state.month = date.slice(0, 7);
     toast('Receipt saved and expense recorded');
     await render();
   },
@@ -511,8 +523,16 @@ view.addEventListener('submit', async (e) => {
   }
 });
 
+view.addEventListener('input', (e) => {
+  if (e.target.matches?.('[data-date]')) e.target.value = autoSlash(e.target.value);
+});
+
 view.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.classList.contains('datepick')) {
+    if (el.value) el.closest('.datefield').querySelector('[data-date]').value = formatDate(el.value);
+    return;
+  }
   if (el.name === 'item' && el.tagName === 'SELECT') {
     state.scanItem = el.value;
     el.form.querySelector('[data-new-name]').hidden = Boolean(el.value);
