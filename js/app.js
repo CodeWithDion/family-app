@@ -2,10 +2,10 @@ import {
   CATEGORIES, toCents, formatRM, lineTotal, cartItems, cartTotal,
   isoDate, shiftMonth, monthSummary, monthlyTrend,
   PERIODS, PERIOD_NAMES, periodStart, shiftPeriod, periodLabel,
-} from './logic.js';
-import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js';
-import { createStore } from './store.js';
-import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js';
+} from './logic.js?v=5';
+import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=5';
+import { createStore } from './store.js?v=5';
+import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=5';
 
 const view = document.getElementById('view');
 const tabs = document.getElementById('tabs');

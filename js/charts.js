@@ -1,5 +1,5 @@
 // Small hand-drawn SVG charts for the dashboard (no library needed).
-import { CATEGORIES, formatRM } from './logic.js';
+import { CATEGORIES, formatRM } from './logic.js?v=5';
 
 // Each category keeps its own colour every month (.s1–.s7 in styles.css).
 const slot = (name) => {

@@ -55,3 +55,13 @@ internet to download the reader.
 ```powershell
 node --test
 ```
+
+## Releasing a change
+
+Phones keep a copy of the site for up to 10 minutes. The `?v=` number on the
+file links (in `index.html` and the `import` lines in `js/`) makes them fetch
+the new files. When you change the site, raise that number everywhere, e.g.:
+
+```powershell
+(Get-ChildItem index.html, js/*.js) | ForEach-Object { (Get-Content $_ -Raw) -replace '\?v=\d+', '?v=6' | Set-Content $_ -NoNewline }
+```
