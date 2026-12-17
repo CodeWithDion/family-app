@@ -75,6 +75,45 @@ export function shiftMonth(month, step) {
   return isoDate(new Date(y, m - 1 + step, 1)).slice(0, 7);
 }
 
+export const PERIODS = ['day', 'week', 'month', 'year'];
+export const PERIOD_NAMES = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
+
+const parseDate = (iso) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+
+/** First day of the day / week (Monday) / month / year that contains `iso`. */
+export function periodStart(period, iso) {
+  const d = parseDate(iso);
+  if (period === 'week') d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  if (period === 'month') d.setDate(1);
+  if (period === 'year') d.setMonth(0, 1);
+  return isoDate(d);
+}
+
+/** Start of the period `step` periods after (or before, if negative) the one containing `iso`. */
+export function shiftPeriod(period, iso, step) {
+  const d = parseDate(periodStart(period, iso));
+  if (period === 'day') d.setDate(d.getDate() + step);
+  else if (period === 'week') d.setDate(d.getDate() + 7 * step);
+  else if (period === 'month') d.setMonth(d.getMonth() + step);
+  else d.setFullYear(d.getFullYear() + step);
+  return isoDate(d);
+}
+
+export function periodLabel(period, iso) {
+  const start = parseDate(periodStart(period, iso));
+  const show = (d, options) => d.toLocaleDateString('en-MY', options);
+  if (period === 'day') return show(start, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  if (period === 'week') {
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+    return `${show(start, { day: 'numeric', month: 'short' })} – ${show(end, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  }
+  if (period === 'month') return show(start, { month: 'long', year: 'numeric' });
+  return String(start.getFullYear());
+}
+
 /** Totals for the `count` months ending at `month`, oldest first. */
 export function monthlyTrend(transactions, month, count = 6) {
   return Array.from({ length: count }, (_, i) => {

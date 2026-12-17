@@ -1,9 +1,9 @@
 // One interface, two back ends: this device (sample data) or Supabase (shared).
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { isoDate } from './logic.js';
+import { isoDate, periodStart } from './logic.js';
 
 const KEY = 'family-app-v1';
-const TABLES = ['transactions', 'grocery_items', 'receipts'];
+const TABLES = ['transactions', 'grocery_items', 'receipts', 'todos'];
 
 export async function createStore() {
   return SUPABASE_URL && SUPABASE_KEY ? supabaseStore() : localStore();
@@ -32,6 +32,12 @@ function sampleData() {
     ],
     grocery_items: [item('Rice 5kg', 1, 2690), item('Eggs (30)', 1, 1350), item('Milk 1L', 2, 750)],
     receipts: [],
+    todos: [
+      ['day', 'Pay the electricity bill'], ['day', 'Buy school books'],
+      ['week', 'Clean the house'], ['month', 'Renew car insurance'], ['year', 'Renew road tax'],
+    ].map(([period, title]) => ({
+      id: crypto.randomUUID(), title, period, period_start: periodStart(period, isoDate()), done: false,
+    })),
   };
 }
 
@@ -60,11 +66,11 @@ function localStore() {
   return {
     mode: 'local',
     signedIn: async () => true,
-    list: async (table) => read()[table],
+    list: async (table) => read()[table] ?? [],
     insert: async (table, row) =>
       change((d) => {
         const saved = { id: crypto.randomUUID(), ...row };
-        d[table].push(saved);
+        (d[table] ??= []).push(saved);
         return saved;
       }),
     update: async (table, id, patch) =>

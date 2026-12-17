@@ -1,6 +1,7 @@
 import {
   CATEGORIES, toCents, formatRM, lineTotal, cartItems, cartTotal,
   isoDate, shiftMonth, monthSummary, monthlyTrend,
+  PERIODS, PERIOD_NAMES, periodStart, shiftPeriod, periodLabel,
 } from './logic.js';
 import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js';
 import { createStore } from './store.js';
@@ -14,6 +15,8 @@ let store;
 const state = {
   month: isoDate().slice(0, 7),
   txType: 'expense',
+  todoPeriod: 'day',
+  todoAnchor: isoDate(), // any date inside the period being shown
   scanItem: '',
   receiptDraft: false, // true after "Finish shopping"
   photo: null,
@@ -64,7 +67,11 @@ const newestFirst = (rows) => [...rows].sort((a, b) => b.date.localeCompare(a.da
 
 const screens = {
   async home() {
-    const [tx, items] = await Promise.all([store.list('transactions'), store.list('grocery_items')]);
+    const [tx, items, todos] = await Promise.all([
+      store.list('transactions'), store.list('grocery_items'), store.list('todos'),
+    ]);
+    const today = todos.filter((t) => t.period === 'day' && t.period_start === isoDate());
+    const todayDone = today.filter((t) => t.done).length;
     const s = monthSummary(tx, state.month);
     const toBuy = items.filter((i) => i.on_list).length;
     return `
@@ -85,6 +92,7 @@ const screens = {
         <h2>Last 6 months</h2>
         ${trendChart(monthlyTrend(tx, state.month), esc)}
       </section>
+      <a class="card link" href="#todo" data-action="open-today">${today.length ? `Today: ${todayDone} of ${today.length} tasks done` : 'No tasks for today yet'}</a>
       <a class="card link" href="#groceries">${toBuy} item${toBuy === 1 ? '' : 's'} on the grocery list</a>
       <section class="card">
         <h2>Recent</h2>
@@ -118,6 +126,43 @@ const screens = {
       <section class="card">
         ${s.rows.length ? `<ul class="list">${newestFirst(s.rows).map((t) => txRow(t, !t.receipt_id)).join('')}</ul>` : empty('No records this month.')}
         ${s.rows.some((t) => t.receipt_id) ? '<small>Entries from receipts are deleted on the Receipts screen.</small>' : ''}
+      </section>`;
+  },
+
+  async todo() {
+    const period = state.todoPeriod;
+    const start = periodStart(period, state.todoAnchor);
+    const current = start === periodStart(period, isoDate());
+    // Unfinished tasks first; each group keeps the order they were added.
+    const tasks = (await store.list('todos'))
+      .filter((t) => t.period === period && t.period_start === start)
+      .sort((a, b) => Number(a.done) - Number(b.done));
+    const done = tasks.filter((t) => t.done).length;
+    const name = PERIOD_NAMES[period].toLowerCase();
+    return `
+      <div class="segmented four">
+        ${PERIODS.map((p) => `<button type="button" data-action="todo-period" data-period="${p}" aria-pressed="${p === period}">${PERIOD_NAMES[p]}</button>`).join('')}
+      </div>
+      <div class="month">
+        <button class="ghost" data-action="todo-shift" data-step="-1" aria-label="Previous">‹</button>
+        <strong>${esc(periodLabel(period, start))}</strong>
+        <button class="ghost" data-action="todo-shift" data-step="1" aria-label="Next">›</button>
+      </div>
+      ${current ? '' : '<button class="secondary jump" data-action="todo-now">Back to now</button>'}
+      <form class="card row" data-form="todo">
+        <input class="grow" name="title" maxlength="100" placeholder="Add a ${esc(name)} task" aria-label="Task" required>
+        <button>Add</button>
+      </form>
+      <section class="card">
+        ${tasks.length ? `
+          <div class="progress" role="img" aria-label="${done} of ${tasks.length} done"><span style="width:${(done / tasks.length) * 100}%"></span></div>
+          <small>${done} of ${tasks.length} done</small>
+          <ul class="list tasks">${tasks.map((t) => `
+            <li>
+              <button class="check" role="checkbox" aria-checked="${t.done}" aria-label="${esc(t.title)}" data-action="todo-toggle" data-id="${esc(t.id)}" data-done="${t.done}"></button>
+              <span class="grow${t.done ? ' done' : ''}">${esc(t.title)}</span>
+              <button class="ghost" data-action="todo-delete" data-id="${esc(t.id)}" aria-label="Delete ${esc(t.title)}">✕</button>
+            </li>`).join('')}</ul>` : empty(`No ${name} tasks for this period.`)}
       </section>`;
   },
 
@@ -239,7 +284,7 @@ async function render() {
     view.innerHTML = html;
     tabs.hidden = !signedIn;
     document.getElementById('title').textContent =
-      { home: 'Home', money: 'Money', groceries: 'Groceries', scan: 'Scanner', receipts: 'Receipts', signin: 'Welcome' }[name];
+      { home: 'Home', money: 'Money', groceries: 'Groceries', scan: 'Scanner', receipts: 'Receipts', todo: 'To-do', signin: 'Welcome' }[name];
     document.getElementById('signout').hidden = !(signedIn && store.mode === 'supabase');
     for (const a of tabs.querySelectorAll('a')) {
       a.toggleAttribute('aria-current', a.hash === `#${name}`);
@@ -254,6 +299,21 @@ async function render() {
 
 const actions = {
   retry: () => render(),
+  'open-today': () => { state.todoPeriod = 'day'; state.todoAnchor = isoDate(); },
+  'todo-period': (el) => { state.todoPeriod = el.dataset.period; return render(); },
+  'todo-shift': (el) => {
+    state.todoAnchor = shiftPeriod(state.todoPeriod, state.todoAnchor, Number(el.dataset.step));
+    return render();
+  },
+  'todo-now': () => { state.todoAnchor = isoDate(); return render(); },
+  'todo-toggle': async (el) => {
+    await store.update('todos', el.dataset.id, { done: el.dataset.done !== 'true' });
+    await render();
+  },
+  'todo-delete': async (el) => {
+    await store.remove('todos', el.dataset.id);
+    await render();
+  },
   slice: (el) => selectSlice(el),
   bar: (el) => selectMonth(el),
   month: (el) => { state.month = shiftMonth(state.month, Number(el.dataset.step)); return render(); },
@@ -354,6 +414,15 @@ const forms = {
     state.month = data.date.slice(0, 7);
     toast('Saved');
     await render();
+  },
+  async todo(form, data) {
+    const title = data.title.trim();
+    if (!title) return toast('Type the task');
+    await store.insert('todos', {
+      title, period: state.todoPeriod, period_start: periodStart(state.todoPeriod, state.todoAnchor), done: false,
+    });
+    await render();
+    view.querySelector('[data-form="todo"] [name="title"]')?.focus();
   },
   async item(form, data) {
     if (!data.name.trim()) return toast('Type the item name');
@@ -473,7 +542,7 @@ window.addEventListener('hashchange', () => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopCamera();
   // Refresh to pick up other family members' changes, unless someone is mid-typing.
-  else if (!view.querySelector('input:focus, select:focus') && ['', '#home', '#groceries'].includes(location.hash)) render();
+  else if (!view.querySelector('input:focus, select:focus') && ['', '#home', '#groceries', '#todo'].includes(location.hash)) render();
   else if (location.hash === '#scan') {
     const box = view.querySelector('.camera');
     if (box) {

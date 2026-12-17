@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toCents, formatRM, parsePrice, cartTotal, monthSummary, shiftMonth, monthlyTrend } from '../js/logic.js';
+import { toCents, formatRM, parsePrice, cartTotal, monthSummary, shiftMonth, monthlyTrend, periodStart, shiftPeriod, periodLabel } from '../js/logic.js';
 
 test('typed amounts become sen', () => {
   assert.equal(toCents('12.90'), 1290);
@@ -54,4 +54,23 @@ test('six month trend ends at the chosen month', () => {
   const trend = monthlyTrend([{ type: 'income', amount_cents: 100, category: 'Other', date: '2025-12-31' }], '2026-02');
   assert.deepEqual(trend.map((m) => m.month), ['2025-09', '2025-10', '2025-11', '2025-12', '2026-01', '2026-02']);
   assert.equal(trend[3].income, 100);
+});
+
+test('to-do periods', () => {
+  // 17 Dec 2026 is a Thursday.
+  assert.equal(periodStart('day', '2026-12-17'), '2026-12-17');
+  assert.equal(periodStart('week', '2026-12-17'), '2026-12-14');
+  assert.equal(periodStart('week', '2026-12-20'), '2026-12-14');
+  assert.equal(periodStart('week', '2026-12-21'), '2026-12-21');
+  assert.equal(periodStart('month', '2026-12-17'), '2026-12-01');
+  assert.equal(periodStart('year', '2026-12-17'), '2026-01-01');
+  assert.equal(shiftPeriod('day', '2026-12-31', 1), '2027-01-01');
+  assert.equal(shiftPeriod('week', '2026-12-17', 1), '2026-12-21');
+  assert.equal(shiftPeriod('week', '2026-01-01', -1), '2025-12-22');
+  assert.equal(shiftPeriod('month', '2026-01-31', -1), '2025-12-01');
+  assert.equal(shiftPeriod('month', '2026-12-17', 1), '2027-01-01');
+  assert.equal(shiftPeriod('year', '2026-12-17', -1), '2025-01-01');
+  assert.equal(periodLabel('month', '2026-12-17'), 'December 2026');
+  assert.equal(periodLabel('year', '2026-12-17'), '2026');
+  assert.match(periodLabel('week', '2026-12-17'), /^14 Dec – 20 Dec 2026$/);
 });

@@ -49,11 +49,20 @@ create table if not exists public.grocery_items (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.todos (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  period text not null check (period in ('day', 'week', 'month', 'year')),
+  period_start date not null,
+  done boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
 -- Signed-in family members can do everything; everyone else can do nothing.
 do $$
 declare t text;
 begin
-  foreach t in array array['receipts', 'transactions', 'grocery_items'] loop
+  foreach t in array array['receipts', 'transactions', 'grocery_items', 'todos'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
