@@ -2,10 +2,10 @@ import {
   CATEGORIES, toCents, formatRM, lineTotal, cartItems, cartTotal,
   isoDate, shiftMonth, monthSummary, monthlyTrend,
   PERIODS, PERIOD_NAMES, periodStart, shiftPeriod, periodLabel, formatDate, autoSlash, parseDateInput,
-} from './logic.js?v=6';
-import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=6';
-import { createStore } from './store.js?v=6';
-import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=6';
+} from './logic.js?v=7';
+import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=7';
+import { createStore } from './store.js?v=7';
+import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=7';
 
 const view = document.getElementById('view');
 const tabs = document.getElementById('tabs');
@@ -60,6 +60,24 @@ const monthPicker = () => `
     <button class="ghost" data-action="month" data-step="1" aria-label="Next month">›</button>
   </div>`;
 
+const ICONS = {
+  star: '<path d="m12 3.500 2.600 5.400 5.900.800-4.300 4.100 1 5.800L12 16.800 6.800 19.600l1-5.800L3.500 9.700l5.900-.800Z"/>',
+  week: '<rect x="4" y="5.500" width="16" height="14.500" rx="3"/><path d="M4 10h16M8.500 3.500v4M15.500 3.500v4"/>',
+};
+
+/** A small "widget" card: title, number still to do, and the first few open tasks. */
+const todoWidget = ({ period, title, icon, open, total }) => `
+  <a class="widget" href="#todo" data-action="open-period" data-period="${period}">
+    <span class="widget-head">
+      <svg viewBox="0 0 24 24" aria-hidden="true" class="${icon}">${ICONS[icon]}</svg>
+      <strong>${esc(title)}</strong>
+      <span class="badge" aria-label="${open.length} to do">${open.length}</span>
+    </span>
+    ${open.length
+      ? `<ul>${open.slice(0, 3).map((t) => `<li>${esc(t.title)}</li>`).join('')}</ul>${open.length > 3 ? `<small>+ ${open.length - 3} more</small>` : ''}`
+      : `<p class="widget-empty">${total ? 'All done' : 'Nothing planned'}</p>`}
+  </a>`;
+
 const empty = (text) => `<p class="empty">${esc(text)}</p>`;
 
 const txRow = (t, deletable) => `
@@ -78,11 +96,18 @@ const screens = {
     const [tx, items, todos] = await Promise.all([
       store.list('transactions'), store.list('grocery_items'), store.list('todos'),
     ]);
-    const today = todos.filter((t) => t.period === 'day' && t.period_start === isoDate());
-    const todayDone = today.filter((t) => t.done).length;
+    const widgets = [
+      { period: 'day', title: 'Today', icon: 'star' },
+      { period: 'week', title: 'This week', icon: 'week' },
+    ].map((w) => {
+      const start = periodStart(w.period, isoDate());
+      const all = todos.filter((t) => t.period === w.period && t.period_start === start);
+      return todoWidget({ ...w, open: all.filter((t) => !t.done), total: all.length });
+    }).join('');
     const s = monthSummary(tx, state.month);
     const toBuy = items.filter((i) => i.on_list).length;
     return `
+      <div class="widgets">${widgets}</div>
       ${monthPicker()}
       <section class="card hero">
         <small>Left this month</small>
@@ -100,7 +125,6 @@ const screens = {
         <h2>Last 6 months</h2>
         ${trendChart(monthlyTrend(tx, state.month), esc)}
       </section>
-      <a class="card link" href="#todo" data-action="open-today">${today.length ? `Today: ${todayDone} of ${today.length} tasks done` : 'No tasks for today yet'}</a>
       <a class="card link" href="#groceries">${toBuy} item${toBuy === 1 ? '' : 's'} on the grocery list</a>
       <section class="card">
         <h2>Recent</h2>
@@ -307,7 +331,7 @@ async function render() {
 
 const actions = {
   retry: () => render(),
-  'open-today': () => { state.todoPeriod = 'day'; state.todoAnchor = isoDate(); },
+  'open-period': (el) => { state.todoPeriod = el.dataset.period; state.todoAnchor = isoDate(); },
   'todo-period': (el) => { state.todoPeriod = el.dataset.period; return render(); },
   'todo-shift': (el) => {
     state.todoAnchor = shiftPeriod(state.todoPeriod, state.todoAnchor, Number(el.dataset.step));
