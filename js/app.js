@@ -1,11 +1,11 @@
 import {
-  CATEGORIES, toCents, formatRM, lineTotal, cartItems, cartTotal,
+  CATEGORIES, EXPENSE_GROUPS, toCents, formatRM, lineTotal, cartItems, cartTotal,
   isoDate, shiftMonth, monthSummary, monthlyTrend,
   PERIODS, PERIOD_NAMES, periodStart, shiftPeriod, periodLabel, formatDate, autoSlash, parseDateInput,
-} from './logic.js?v=8';
-import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=8';
-import { createStore } from './store.js?v=8';
-import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=8';
+} from './logic.js?v=9';
+import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=9';
+import { createStore } from './store.js?v=9';
+import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=9';
 
 const view = document.getElementById('view');
 const tabs = document.getElementById('tabs');
@@ -40,6 +40,15 @@ const options = (list, selected) =>
   list.map((v) => `<option${v === selected ? ' selected' : ''}>${esc(v)}</option>`).join('');
 
 const niceDate = formatDate;
+
+/** Choices for the Category box; expenses are listed under their headings. */
+function categoryOptions(type, selected) {
+  if (type !== 'expense') return options(CATEGORIES[type], selected);
+  const placeholder = selected ? '' : '<option value="" disabled selected>Choose category</option>';
+  return placeholder + EXPENSE_GROUPS.map(
+    ([group, items]) => `<optgroup label="${esc(group)}">${options(items, selected)}</optgroup>`,
+  ).join('');
+}
 
 /** A typed dd/MM/yyyy box with a calendar button (the button's own date format follows the phone). */
 const dateField = (iso = isoDate()) => `
@@ -149,7 +158,7 @@ const screens = {
           ${['expense', 'income'].map((t) => `<button type="button" data-action="tx-type" data-type="${t}" aria-pressed="${state.txType === t}">${t === 'expense' ? 'Expense' : 'Income'}</button>`).join('')}
         </div>
         <label>Amount (RM)<input name="amount" inputmode="decimal" placeholder="0.00" required></label>
-        <label>Category<select name="category">${options(CATEGORIES[state.txType])}</select></label>
+        <label>Category<select name="category" required>${categoryOptions(state.txType)}</select></label>
         <label>Note<input name="note" maxlength="80" placeholder="Optional"></label>
         ${dateField()}
         <button>Add ${state.txType}</button>
@@ -275,7 +284,7 @@ const screens = {
         <h2>${cart.length ? 'Save this shopping trip' : 'Add a receipt'}</h2>
         <label>Shop<input name="shop" maxlength="60" required></label>
         <label>Total paid (RM)<input name="total" inputmode="decimal" placeholder="0.00" value="${cart.length ? (cartTotal(items) / 100).toFixed(2) : ''}" required></label>
-        <label>Category<select name="category">${options(CATEGORIES.expense, 'Groceries')}</select></label>
+        <label>Category<select name="category">${categoryOptions('expense', 'Barang Dapur')}</select></label>
         ${dateField()}
         <label>Photo of receipt<input name="photo" type="file" accept="image/*"></label>
         <img class="preview" alt="Receipt preview" ${state.photo ? `src="${esc(state.photo)}"` : 'hidden'}>
@@ -359,7 +368,7 @@ const actions = {
     state.txType = el.dataset.type;
     const form = el.closest('form');
     for (const b of form.querySelectorAll('[data-type]')) b.setAttribute('aria-pressed', b === el);
-    form.category.innerHTML = options(CATEGORIES[state.txType]);
+    form.category.innerHTML = categoryOptions(state.txType);
     form.querySelector('button:not([type])').textContent = `Add ${state.txType}`;
   },
   'delete-tx': async (el) => {
@@ -446,6 +455,7 @@ const forms = {
     const date = parseDateInput(data.date);
     if (!date) return toast('Enter the date as dd/MM/yyyy');
     if (!amount_cents) return toast('Enter an amount such as 12.50');
+    if (!data.category) return toast('Choose a category');
     await store.insert('transactions', {
       type: state.txType, amount_cents, category: data.category,
       note: data.note.trim(), date, receipt_id: null,

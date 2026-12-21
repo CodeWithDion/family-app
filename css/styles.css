@@ -146,8 +146,9 @@ nav a[aria-current] { color: var(--accent); background: var(--accent-soft); }
 }
 
 /* Charts. Category colours were checked for colour-blind separation. */
-.s1 { --series: #e0518a; } .s2 { --series: #6a4ce2; } .s3 { --series: #00b894; } .s4 { --series: #f47230; }
-.s5 { --series: #257de0; } .s6 { --series: #f2a600; } .s7 { --series: #008a17; }
+.s1 { --series: #ee7fac; } .s2 { --series: #008a17; } .s3 { --series: #6a4ce2; } .s4 { --series: #ec4647; }
+.s5 { --series: #257de0; } .s6 { --series: #f47230; } .s7 { --series: #00b894; } .s8 { --series: #f2a600; }
+.s9 { --series: #7d6f77; } .s10 { --series: #c7bac1; }
 .donut { position: relative; width: 220px; max-width: 100%; margin: 0 auto 10px; }
 .donut svg { display: block; width: 100%; }
 .slice { fill: none; stroke: var(--series); stroke-width: 18; cursor: pointer; transition: opacity 0.15s; }

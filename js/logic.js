@@ -1,9 +1,32 @@
 // Pure functions: no DOM, no network. Money is always whole sen (integer).
 
+/** The family's expense items under their headings. Edit this list to change the dropdown. */
+export const EXPENSE_GROUPS = [
+  ['Rumah', ['Sewa Rumah']],
+  ['Bil & Utiliti', ['Bil Api', 'Bil Air', 'Bil Unifi', 'Internet Bil']],
+  ['Pengangkutan', ['Kereta', 'TNG', 'Office Parking']],
+  ['Hutang & Pinjaman', ['JPA', 'Credit Card', 'SPayLater']],
+  ['Keluarga', ['Nafkah Isteri']],
+  ['Perlindungan', ['Medical Card Isteri', 'Hibah']],
+  ['Dapur', ['Barang Dapur']],
+  ['Simpanan', ['Saving', 'Saving Anak']],
+  ['Langganan', ['Claude AI']],
+  ['Lain-lain', ['Other']],
+];
+
 export const CATEGORIES = {
-  expense: ['Groceries', 'Bills', 'Transport', 'School', 'Health', 'Eating out', 'Other'],
+  expense: EXPENSE_GROUPS.flatMap(([, items]) => items),
   income: ['Salary', 'Allowance', 'Business', 'Other'],
 };
+
+// Records saved before the family list was added.
+const OLD_CATEGORIES = { Groceries: 'Dapur', Bills: 'Bil & Utiliti', Transport: 'Pengangkutan' };
+
+/** The heading an expense category belongs to. */
+export function groupOf(category) {
+  const group = EXPENSE_GROUPS.find(([, items]) => items.includes(category));
+  return group ? group[0] : OLD_CATEGORIES[category] ?? 'Lain-lain';
+}
 
 /** "12.90", "RM 1,234.50" or "12,90" -> sen. Returns null if it is not a positive amount. */
 export function toCents(input) {
@@ -155,7 +178,8 @@ export function monthSummary(transactions, month) {
     if (t.type === 'income') income += t.amount_cents;
     else {
       expense += t.amount_cents;
-      byCategory.set(t.category, (byCategory.get(t.category) ?? 0) + t.amount_cents);
+      const group = groupOf(t.category);
+      byCategory.set(group, (byCategory.get(group) ?? 0) + t.amount_cents);
     }
   }
   return {

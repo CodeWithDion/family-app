@@ -1,10 +1,10 @@
 // Small hand-drawn SVG charts for the dashboard (no library needed).
-import { CATEGORIES, formatRM } from './logic.js?v=8';
+import { EXPENSE_GROUPS, formatRM } from './logic.js?v=9';
 
-// Each category keeps its own colour every month (.s1–.s7 in styles.css).
+// Each heading keeps its own colour every month (.s1–.s10 in styles.css).
 const slot = (name) => {
-  const i = CATEGORIES.expense.indexOf(name);
-  return (i < 0 ? CATEGORIES.expense.length - 1 : i) + 1;
+  const i = EXPENSE_GROUPS.findIndex(([group]) => group === name);
+  return (i < 0 ? EXPENSE_GROUPS.length - 1 : i) + 1;
 };
 
 /** `categories` is monthSummary().categories; `esc` escapes text for HTML. */

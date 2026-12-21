@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toCents, formatRM, parsePrice, cartTotal, monthSummary, shiftMonth, monthlyTrend, periodStart, shiftPeriod, periodLabel, formatDate, autoSlash, parseDateInput } from '../js/logic.js';
+import { toCents, formatRM, parsePrice, cartTotal, monthSummary, shiftMonth, monthlyTrend, periodStart, shiftPeriod, periodLabel, formatDate, autoSlash, parseDateInput, groupOf, CATEGORIES } from '../js/logic.js';
 
 test('typed amounts become sen', () => {
   assert.equal(toCents('12.90'), 1290);
@@ -41,7 +41,7 @@ test('month summary', () => {
     '2026-12',
   );
   assert.equal(s.balance, 200);
-  assert.deepEqual(s.categories, [['Groceries', 500], ['Bills', 300]]);
+  assert.deepEqual(s.categories, [['Dapur', 500], ['Bil & Utiliti', 300]]);
 });
 
 test('months and money formatting', () => {
@@ -88,4 +88,14 @@ test('dates are dd/MM/yyyy', () => {
   for (const bad of ['', '31/02/2026', '29/02/2027', '12/17/2026', '17-12-2026', '17/12/26', '00/01/2026']) {
     assert.equal(parseDateInput(bad), null, bad);
   }
+});
+
+test('expense items roll up into their headings', () => {
+  assert.equal(groupOf('Bil Unifi'), 'Bil & Utiliti');
+  assert.equal(groupOf('Internet Bil'), 'Bil & Utiliti');
+  assert.equal(groupOf('Nafkah Isteri'), 'Keluarga');
+  assert.equal(groupOf('Groceries'), 'Dapur'); // saved before the change
+  assert.equal(groupOf('School'), 'Lain-lain');
+  assert.equal(new Set(CATEGORIES.expense).size, CATEGORIES.expense.length);
+  assert.equal(CATEGORIES.expense.length, 19); // the family's 18 items plus Other
 });

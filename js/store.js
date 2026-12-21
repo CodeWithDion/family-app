@@ -1,6 +1,6 @@
 // One interface, two back ends: this device (sample data) or Supabase (shared).
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=8';
-import { isoDate, periodStart } from './logic.js?v=8';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=9';
+import { isoDate, periodStart } from './logic.js?v=9';
 
 const KEY = 'family-app-v1';
 const TABLES = ['transactions', 'grocery_items', 'receipts', 'todos'];
@@ -26,9 +26,9 @@ function sampleData() {
   return {
     transactions: [
       tx('income', 450000, 'Salary', 'Monthly salary', day(12)),
-      tx('expense', 18500, 'Bills', 'Electricity', day(8)),
-      tx('expense', 12000, 'Transport', 'Petrol', day(5)),
-      tx('expense', 8640, 'Groceries', 'Market', day(2)),
+      tx('expense', 18500, 'Bil Api', 'Electricity', day(8)),
+      tx('expense', 12000, 'Kereta', 'Petrol', day(5)),
+      tx('expense', 8640, 'Barang Dapur', 'Market', day(2)),
     ],
     grocery_items: [item('Rice 5kg', 1, 2690), item('Eggs (30)', 1, 1350), item('Milk 1L', 2, 750)],
     receipts: [],
