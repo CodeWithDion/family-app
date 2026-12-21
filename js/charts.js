@@ -1,5 +1,5 @@
 // Small hand-drawn SVG charts for the dashboard (no library needed).
-import { EXPENSE_GROUPS, formatRM } from './logic.js?v=9';
+import { EXPENSE_GROUPS, formatRM } from './logic.js?v=10';
 
 // Each heading keeps its own colour every month (.s1–.s10 in styles.css).
 const slot = (name) => {

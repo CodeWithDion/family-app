@@ -1,11 +1,11 @@
 import {
-  CATEGORIES, EXPENSE_GROUPS, toCents, formatRM, lineTotal, cartItems, cartTotal,
+  CATEGORIES, EXPENSE_GROUPS, PHOTO_ACCEPT, isPhotoFile, toCents, formatRM, lineTotal, cartItems, cartTotal,
   isoDate, shiftMonth, monthSummary, monthlyTrend,
   PERIODS, PERIOD_NAMES, periodStart, shiftPeriod, periodLabel, formatDate, autoSlash, parseDateInput,
-} from './logic.js?v=9';
-import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=9';
-import { createStore } from './store.js?v=9';
-import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=9';
+} from './logic.js?v=10';
+import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=10';
+import { createStore } from './store.js?v=10';
+import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=10';
 
 const view = document.getElementById('view');
 const tabs = document.getElementById('tabs');
@@ -286,7 +286,8 @@ const screens = {
         <label>Total paid (RM)<input name="total" inputmode="decimal" placeholder="0.00" value="${cart.length ? (cartTotal(items) / 100).toFixed(2) : ''}" required></label>
         <label>Category<select name="category">${categoryOptions('expense', 'Barang Dapur')}</select></label>
         ${dateField()}
-        <label>Photo of receipt<input name="photo" type="file" accept="image/*"></label>
+        <label>Photo of receipt (JPG or PNG)<input name="photo" type="file" accept="${PHOTO_ACCEPT}"></label>
+        <small class="error" data-photo-error role="alert" hidden></small>
         <img class="preview" alt="Receipt preview" ${state.photo ? `src="${esc(state.photo)}"` : 'hidden'}>
         <button>Save receipt and record expense</button>
         ${cart.length ? '<button type="button" class="secondary" data-action="cancel-draft">Not from this trolley</button>' : ''}
@@ -580,13 +581,22 @@ view.addEventListener('change', async (e) => {
   }
   if (el.name === 'photo') {
     const preview = el.form.querySelector('.preview');
-    try {
-      state.photo = el.files[0] ? await shrinkPhoto(el.files[0]) : null;
-    } catch {
-      state.photo = null;
-      el.value = '';
-      toast('That file could not be read as a photo.');
+    const error = el.form.querySelector('[data-photo-error]');
+    const file = el.files[0];
+    let problem = '';
+    state.photo = null;
+    if (file && !isPhotoFile(file)) {
+      problem = 'Only photos can be attached (JPG, PNG, WebP or HEIC). PDF and other files are not accepted.';
+    } else if (file) {
+      try {
+        state.photo = await shrinkPhoto(file);
+      } catch {
+        problem = 'That photo could not be opened. Try a JPG or PNG.';
+      }
     }
+    if (problem) el.value = '';
+    error.textContent = problem;
+    error.hidden = !problem;
     preview.hidden = !state.photo;
     if (state.photo) preview.src = state.photo;
   }

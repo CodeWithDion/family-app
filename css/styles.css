@@ -209,3 +209,5 @@ button.check[aria-checked="true"] { background: var(--bar) url("data:image/svg+x
 .widget li::before { content: ""; position: absolute; left: 0; top: 1px; width: 12px; height: 12px; border: 1.5px solid var(--muted); border-radius: 50%; }
 .widget small { margin-top: auto; }
 .widget-empty { margin: auto 0; text-align: center; font-weight: 600; color: var(--muted); }
+
+small.error { color: var(--bad); font-weight: 600; }

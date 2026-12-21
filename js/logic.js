@@ -110,6 +110,14 @@ export function parseDateInput(text) {
   return real && year >= 1900 && year <= 2100 ? isoDate(date) : null;
 }
 
+export const PHOTO_ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif';
+
+/** True for the picture types a receipt may have. Some phones leave `type` empty, so fall back to the name. */
+export function isPhotoFile({ name = '', type = '' }) {
+  if (type) return /^image\/(jpeg|png|webp|heic|heif)$/i.test(type);
+  return /\.(jpe?g|png|webp|heic|heif)$/i.test(name);
+}
+
 /** Local calendar date as YYYY-MM-DD (toISOString would give the UTC day). */
 export function isoDate(d = new Date()) {
   const pad = (n) => String(n).padStart(2, '0');

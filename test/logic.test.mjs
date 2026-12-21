@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toCents, formatRM, parsePrice, cartTotal, monthSummary, shiftMonth, monthlyTrend, periodStart, shiftPeriod, periodLabel, formatDate, autoSlash, parseDateInput, groupOf, CATEGORIES } from '../js/logic.js';
+import { toCents, formatRM, parsePrice, cartTotal, monthSummary, shiftMonth, monthlyTrend, periodStart, shiftPeriod, periodLabel, formatDate, autoSlash, parseDateInput, groupOf, CATEGORIES, isPhotoFile } from '../js/logic.js';
 
 test('typed amounts become sen', () => {
   assert.equal(toCents('12.90'), 1290);
@@ -98,4 +98,13 @@ test('expense items roll up into their headings', () => {
   assert.equal(groupOf('School'), 'Lain-lain');
   assert.equal(new Set(CATEGORIES.expense).size, CATEGORIES.expense.length);
   assert.equal(CATEGORIES.expense.length, 19); // the family's 18 items plus Other
+});
+
+test('only photos can be attached to a receipt', () => {
+  assert.ok(isPhotoFile({ name: 'a.jpg', type: 'image/jpeg' }));
+  assert.ok(isPhotoFile({ name: 'IMG_1.HEIC', type: '' }));
+  assert.ok(!isPhotoFile({ name: 'bill.pdf', type: 'application/pdf' }));
+  assert.ok(!isPhotoFile({ name: 'fake.jpg', type: 'application/pdf' }));
+  assert.ok(!isPhotoFile({ name: 'drawing.svg', type: 'image/svg+xml' }));
+  assert.ok(!isPhotoFile({ name: 'notes', type: '' }));
 });
