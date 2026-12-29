@@ -2,10 +2,10 @@ import {
   CATEGORIES, EXPENSE_GROUPS, PHOTO_ACCEPT, isPhotoFile, toCents, formatRM, lineTotal, cartItems, cartTotal,
   isoDate, shiftMonth, monthSummary, monthlyTrend,
   PERIODS, PERIOD_NAMES, periodStart, shiftPeriod, periodLabel, formatDate, autoSlash, parseDateInput,
-} from './logic.js?v=10';
-import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=10';
-import { createStore } from './store.js?v=10';
-import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=10';
+} from './logic.js?v=11';
+import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=11';
+import { createStore } from './store.js?v=11';
+import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=11';
 
 const view = document.getElementById('view');
 const tabs = document.getElementById('tabs');
@@ -20,6 +20,7 @@ const state = {
   scanItem: '',
   receiptDraft: false, // true after "Finish shopping"
   photo: null,
+  editing: '', // id of the list row being edited
 };
 
 // ---------- helpers ----------
@@ -49,6 +50,52 @@ function categoryOptions(type, selected) {
     ([group, items]) => `<optgroup label="${esc(group)}">${options(items, selected)}</optgroup>`,
   ).join('');
 }
+
+const editButton = (id, label) =>
+  `<button class="ghost" data-action="edit" data-id="${esc(id)}" aria-label="Edit ${esc(label)}">✎</button>`;
+
+/** A list row turned into a small form. */
+const editRow = (form, id, fields) => `
+  <li class="editing">
+    <form data-form="${form}" data-id="${esc(id)}">
+      ${fields}
+      <div class="row">
+        <button type="button" class="secondary grow" data-action="cancel-edit">Cancel</button>
+        <button class="grow">Save</button>
+      </div>
+    </form>
+  </li>`;
+
+/** Keeps a saved category selectable even if it is no longer in the list. */
+function editCategory(type, selected) {
+  const known = type === 'expense' ? EXPENSE_GROUPS.flatMap(([, items]) => items) : CATEGORIES[type];
+  const extra = selected && !known.includes(selected) ? options([selected], selected) : '';
+  return `<label>Category<select name="category" required>${extra}${categoryOptions(type, selected)}</select></label>`;
+}
+
+const txEditRow = (t) => editRow('edit-tx', t.id, `
+  <label>Type<select name="type">
+    <option value="expense"${t.type === 'expense' ? ' selected' : ''}>Expense</option>
+    <option value="income"${t.type === 'income' ? ' selected' : ''}>Income</option>
+  </select></label>
+  <label>Amount (RM)<input name="amount" inputmode="decimal" value="${(t.amount_cents / 100).toFixed(2)}" required></label>
+  ${editCategory(t.type, t.category)}
+  <label>Note<input name="note" maxlength="80" value="${esc(t.note)}" placeholder="Optional"></label>
+  ${dateField(t.date)}`);
+
+/** For the grocery list and the trolley; the price box appears once an item is priced. */
+const itemEditRow = (i) => editRow('edit-item', i.id, `
+  <label>Item name<input name="name" maxlength="60" value="${esc(i.name)}" required></label>
+  <div class="row">
+    <label class="grow">Quantity<input name="qty" type="number" min="0.1" step="any" value="${esc(i.qty)}" required></label>
+    ${i.price_cents != null ? `<label class="grow">Price (RM)<input name="price" inputmode="decimal" value="${(i.price_cents / 100).toFixed(2)}" required></label>` : ''}
+  </div>`);
+
+const receiptEditRow = (r, category) => editRow('edit-receipt', r.id, `
+  <label>Shop<input name="shop" maxlength="60" value="${esc(r.shop)}" required></label>
+  <label>Total paid (RM)<input name="total" inputmode="decimal" value="${(r.total_cents / 100).toFixed(2)}" required></label>
+  ${editCategory('expense', category)}
+  ${dateField(r.date)}`);
 
 /** A typed dd/MM/yyyy box with a calendar button (the button's own date format follows the phone). */
 const dateField = (iso = isoDate()) => `
@@ -89,11 +136,11 @@ const todoWidget = ({ period, title, icon, open, total }) => `
 
 const empty = (text) => `<p class="empty">${esc(text)}</p>`;
 
-const txRow = (t, deletable) => `
+const txRow = (t, changeable) => `
   <li>
     <div class="grow"><strong>${esc(t.note || t.category)}</strong><small>${esc(t.category)} · ${esc(niceDate(t.date))}</small></div>
     <span class="amount ${t.type}">${t.type === 'income' ? '+' : '−'} ${esc(formatRM(t.amount_cents))}</span>
-    ${deletable ? `<button class="ghost" data-action="delete-tx" data-id="${esc(t.id)}" aria-label="Delete">✕</button>` : ''}
+    ${changeable ? `${editButton(t.id, t.note || t.category)}<button class="ghost" data-action="delete-tx" data-id="${esc(t.id)}" aria-label="Delete">✕</button>` : ''}
   </li>`;
 
 const newestFirst = (rows) => [...rows].sort((a, b) => b.date.localeCompare(a.date));
@@ -165,8 +212,8 @@ const screens = {
       </form>
       ${monthPicker()}
       <section class="card">
-        ${s.rows.length ? `<ul class="list">${newestFirst(s.rows).map((t) => txRow(t, !t.receipt_id)).join('')}</ul>` : empty('No records this month.')}
-        ${s.rows.some((t) => t.receipt_id) ? '<small>Entries from receipts are deleted on the Receipts screen.</small>' : ''}
+        ${s.rows.length ? `<ul class="list">${newestFirst(s.rows).map((t) => (t.id === state.editing && !t.receipt_id ? txEditRow(t) : txRow(t, !t.receipt_id))).join('')}</ul>` : empty('No records this month.')}
+        ${s.rows.some((t) => t.receipt_id) ? '<small>Entries from receipts are edited or deleted on the Receipts screen.</small>' : ''}
       </section>`;
   },
 
@@ -221,13 +268,14 @@ const screens = {
         <button>Add</button>
       </form>
       <section class="card">
-        ${items.length ? `<ul class="list">${items.map((i) => `
+        ${items.length ? `<ul class="list">${items.map((i) => (i.id === state.editing ? itemEditRow(i) : `
           <li>
             <div class="grow"><strong>${esc(i.name)}</strong>
               <small>Qty ${esc(i.qty)}${i.price_cents != null ? ` · ✓ in trolley ${esc(formatRM(i.price_cents))}` : i.last_price_cents != null ? ` · last ${esc(formatRM(i.last_price_cents))}` : ''}</small></div>
             <button class="secondary" data-action="price-item" data-id="${esc(i.id)}">Price</button>
+            ${editButton(i.id, i.name)}
             <button class="ghost" data-action="drop-item" data-id="${esc(i.id)}" aria-label="Remove ${esc(i.name)}">✕</button>
-          </li>`).join('')}</ul>` : empty('Your list is empty.')}
+          </li>`)).join('')}</ul>` : empty('Your list is empty.')}
       </section>`;
   },
 
@@ -263,18 +311,22 @@ const screens = {
       </form>
       <section class="card">
         <h2>In the trolley</h2>
-        ${cart.length ? `<ul class="list">${cart.map((i) => `
+        ${cart.length ? `<ul class="list">${cart.map((i) => (i.id === state.editing ? itemEditRow(i) : `
           <li>
             <div class="grow"><strong>${esc(i.name)}</strong><small>${esc(i.qty)} × ${esc(formatRM(i.price_cents))}</small></div>
             <span class="amount">${esc(formatRM(lineTotal(i.price_cents, i.qty)))}</span>
+            ${editButton(i.id, i.name)}
             <button class="ghost" data-action="unprice" data-id="${esc(i.id)}" aria-label="Take out ${esc(i.name)}">✕</button>
-          </li>`).join('')}</ul>
+          </li>`)).join('')}</ul>
           <button data-action="finish">Finish shopping</button>` : empty('Nothing priced yet.')}
       </section>`;
   },
 
   async receipts() {
-    const [receipts, items] = await Promise.all([store.list('receipts'), store.list('grocery_items')]);
+    const [receipts, items, tx] = await Promise.all([
+      store.list('receipts'), store.list('grocery_items'), store.list('transactions'),
+    ]);
+    const categoryOf = (r) => tx.find((t) => t.receipt_id === r.id)?.category ?? 'Barang Dapur';
     const cart = state.receiptDraft ? cartItems(items) : [];
     const rows = await Promise.all(
       newestFirst(receipts).map(async (r) => ({ ...r, url: await store.photoURL(r).catch(() => null) })),
@@ -294,15 +346,16 @@ const screens = {
       </form>
       <section class="card">
         <h2>Saved receipts</h2>
-        ${rows.length ? `<ul class="list">${rows.map((r) => `
+        ${rows.length ? `<ul class="list">${rows.map((r) => (r.id === state.editing ? receiptEditRow(r, categoryOf(r)) : `
           <li class="receipt">
             <details class="grow">
               <summary><strong>${esc(r.shop)}</strong><small>${esc(niceDate(r.date))} · ${esc(formatRM(r.total_cents))}</small></summary>
               ${r.items?.length ? `<ul>${r.items.map((i) => `<li>${esc(i.name)} — ${esc(i.qty)} × ${esc(formatRM(i.price_cents))}</li>`).join('')}</ul>` : ''}
               ${r.url ? `<img src="${esc(r.url)}" alt="Receipt from ${esc(r.shop)}">` : '<small>No photo.</small>'}
             </details>
+            ${editButton(r.id, r.shop)}
             <button class="ghost" data-action="delete-receipt" data-id="${esc(r.id)}" aria-label="Delete receipt">✕</button>
-          </li>`).join('')}</ul>` : empty('No receipts yet.')}
+          </li>`)).join('')}</ul>` : empty('No receipts yet.')}
       </section>`;
   },
 
@@ -346,6 +399,8 @@ async function render() {
 
 const actions = {
   retry: () => render(),
+  edit: (el) => { state.editing = el.dataset.id; return render(); },
+  'cancel-edit': () => { state.editing = ''; return render(); },
   'open-period': (el) => { state.todoPeriod = el.dataset.period; state.todoAnchor = isoDate(); },
   'todo-period': (el) => { state.todoPeriod = el.dataset.period; return render(); },
   'todo-shift': (el) => {
@@ -451,6 +506,46 @@ async function putOnList(name, qty) {
 }
 
 const forms = {
+  async 'edit-tx'(form, data) {
+    const amount_cents = toCents(data.amount);
+    const date = parseDateInput(data.date);
+    if (!date) return toast('Enter the date as dd/MM/yyyy');
+    if (!amount_cents) return toast('Enter an amount such as 12.50');
+    if (!data.category) return toast('Choose a category');
+    await store.update('transactions', form.dataset.id, {
+      type: data.type, amount_cents, category: data.category, note: data.note.trim(), date,
+    });
+    state.editing = '';
+    state.month = date.slice(0, 7);
+    toast('Saved');
+    await render();
+  },
+  async 'edit-item'(form, data) {
+    const name = data.name.trim();
+    if (!name) return toast('Type the item name');
+    const patch = { name, qty: Number(data.qty) };
+    if ('price' in data) {
+      patch.price_cents = toCents(data.price);
+      if (!patch.price_cents) return toast('Enter a price such as 4.90');
+    }
+    await store.update('grocery_items', form.dataset.id, patch);
+    state.editing = '';
+    toast('Saved');
+    await render();
+  },
+  async 'edit-receipt'(form, data) {
+    const total_cents = toCents(data.total);
+    const date = parseDateInput(data.date);
+    const shop = data.shop.trim();
+    if (!date) return toast('Enter the date as dd/MM/yyyy');
+    if (!total_cents) return toast('Enter the total paid');
+    if (!shop) return toast('Type the shop name');
+    await store.updateReceipt(form.dataset.id, { shop, date, total_cents, category: data.category });
+    state.editing = '';
+    state.month = date.slice(0, 7);
+    toast('Receipt and expense updated');
+    await render();
+  },
   async tx(form, data) {
     const amount_cents = toCents(data.amount);
     const date = parseDateInput(data.date);
@@ -569,6 +664,10 @@ view.addEventListener('input', (e) => {
 
 view.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.name === 'type') {
+    el.form.category.innerHTML = categoryOptions(el.value);
+    return;
+  }
   if (el.classList.contains('datepick')) {
     if (el.value) el.closest('.datefield').querySelector('[data-date]').value = formatDate(el.value);
     return;
@@ -605,13 +704,14 @@ view.addEventListener('change', async (e) => {
 document.getElementById('signout').addEventListener('click', () => store.signOut().then(render).catch(report));
 window.addEventListener('hashchange', () => {
   if (location.hash !== '#receipts') state.photo = null;
+  state.editing = '';
   window.scrollTo(0, 0);
   render();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) stopCamera();
   // Refresh to pick up other family members' changes, unless someone is mid-typing.
-  else if (!view.querySelector('input:focus, select:focus') && ['', '#home', '#groceries', '#todo'].includes(location.hash)) render();
+  else if (!state.editing && !view.querySelector('input:focus, select:focus') && ['', '#home', '#groceries', '#todo'].includes(location.hash)) render();
   else if (location.hash === '#scan') {
     const box = view.querySelector('.camera');
     if (box) {

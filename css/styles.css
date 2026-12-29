@@ -122,6 +122,9 @@ ul.list + button { width: 100%; margin-top: 12px; }
 ul.list button.secondary { min-height: 36px; padding: 4px 14px; font-size: 0.85rem; }
 .amount { white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
 .amount.income { color: var(--good); }
+ul.list button.ghost { min-width: 32px; padding: 0 4px; }
+ul.list > li.editing { display: block; }
+.editing form { display: flex; flex-direction: column; gap: 12px; }
 
 
 .camera { position: relative; aspect-ratio: 4 / 3; overflow: hidden; background: #000; border-radius: 20px; }

@@ -1,6 +1,6 @@
 // One interface, two back ends: this device (sample data) or Supabase (shared).
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=10';
-import { isoDate, periodStart } from './logic.js?v=10';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=11';
+import { isoDate, periodStart } from './logic.js?v=11';
 
 const KEY = 'family-app-v1';
 const TABLES = ['transactions', 'grocery_items', 'receipts', 'todos'];
@@ -93,6 +93,12 @@ function localStore() {
           Object.assign(i, { on_list: false, last_price_cents: i.price_cents, price_cents: null });
         }
       }),
+    updateReceipt: async (id, { shop, date, total_cents, category }) =>
+      change((d) => {
+        Object.assign(d.receipts.find((r) => r.id === id) ?? {}, { shop, date, total_cents });
+        const expense = d.transactions.find((t) => t.receipt_id === id);
+        if (expense) Object.assign(expense, { note: shop, date, amount_cents: total_cents, category });
+      }),
     photoURL: async (receipt) => receipt.photo_path,
     deleteReceipt: async (receipt) =>
       change((d) => {
@@ -153,6 +159,15 @@ async function supabaseStore() {
         if (path) await bucket().remove([path]);
         throw err;
       }
+    },
+    async updateReceipt(id, { shop, date, total_cents, category }) {
+      // Two writes; if the second fails, saving again puts both right.
+      unwrap(await db.from('receipts').update({ shop, date, total_cents }).eq('id', id));
+      unwrap(
+        await db.from('transactions')
+          .update({ note: shop, date, amount_cents: total_cents, category })
+          .eq('receipt_id', id),
+      );
     },
     async photoURL(receipt) {
       if (!receipt.photo_path) return null;
