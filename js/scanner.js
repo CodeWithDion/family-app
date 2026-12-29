@@ -1,5 +1,5 @@
 // Camera + on-device text reading (Tesseract.js). Nothing is uploaded.
-import { parsePrice } from './logic.js?v=12';
+import { parsePrice } from './logic.js?v=13';
 
 const TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
 let workerPromise = null;

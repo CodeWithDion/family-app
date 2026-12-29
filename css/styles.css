@@ -122,7 +122,9 @@ ul.list + button { width: 100%; margin-top: 12px; }
 ul.list button.secondary { min-height: 36px; padding: 4px 14px; font-size: 0.85rem; }
 .amount { white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
 .amount.income { color: var(--good); }
-ul.list button.ghost { min-width: 32px; padding: 0 4px; }
+button.icon { display: grid; place-items: center; flex: none; width: 36px; min-width: 36px; height: 36px; min-height: 36px; padding: 0; color: var(--accent); background: var(--accent-soft); border-radius: 50%; }
+button.icon.danger { color: var(--bad); background: #fdecea; }
+button.icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 ul.list > li.editing { display: block; }
 .editing form { display: flex; flex-direction: column; gap: 12px; }
 

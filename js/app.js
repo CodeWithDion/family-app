@@ -2,10 +2,10 @@ import {
   CATEGORIES, EXPENSE_GROUPS, PHOTO_ACCEPT, isPhotoFile, toCents, formatRM, lineTotal, cartItems, cartTotal,
   isoDate, shiftMonth, monthSummary, monthlyTrend,
   PERIODS, PERIOD_NAMES, periodStart, shiftPeriod, periodLabel, formatDate, autoSlash, parseDateInput,
-} from './logic.js?v=12';
-import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=12';
-import { createStore } from './store.js?v=12';
-import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=12';
+} from './logic.js?v=13';
+import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=13';
+import { createStore } from './store.js?v=13';
+import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=13';
 
 const view = document.getElementById('view');
 const tabs = document.getElementById('tabs');
@@ -51,8 +51,12 @@ function categoryOptions(type, selected) {
   ).join('');
 }
 
+const glyph = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
+const PENCIL = glyph('<path d="M4 20h4L19 9a2.800 2.800 0 0 0-4-4L4 16v4Z"/><path d="m13.500 6.500 4 4"/>');
+const TRASH = glyph('<path d="M4 7h16M10 11v6M14 11v6M9 7V4h6v3M6 7l1 13h10l1-13"/>');
+
 const editButton = (id, label) =>
-  `<button class="ghost" data-action="edit" data-id="${esc(id)}" aria-label="Edit ${esc(label)}">✎</button>`;
+  `<button class="icon" data-action="edit" data-id="${esc(id)}" aria-label="Edit ${esc(label)}">${PENCIL}</button>`;
 
 /** A list row turned into a small form. */
 const editRow = (form, id, fields) => `
@@ -148,7 +152,7 @@ const txRow = (t, changeable) => `
   <li>
     <div class="grow"><strong>${esc(t.note || t.category)}</strong><small>${esc(t.category)} · ${esc(niceDate(t.date))}</small></div>
     <span class="amount ${t.type}">${t.type === 'income' ? '+' : '−'} ${esc(formatRM(t.amount_cents))}</span>
-    ${changeable ? `${editButton(t.id, t.note || t.category)}<button class="ghost" data-action="delete-tx" data-id="${esc(t.id)}" aria-label="Delete">✕</button>` : ''}
+    ${changeable ? `${editButton(t.id, t.note || t.category)}<button class="icon danger" data-action="delete-tx" data-id="${esc(t.id)}" aria-label="Delete">${TRASH}</button>` : ''}
   </li>`;
 
 const newestFirst = (rows) => [...rows].sort((a, b) => b.date.localeCompare(a.date));
@@ -258,7 +262,7 @@ const screens = {
               <button class="check" role="checkbox" aria-checked="${t.done}" aria-label="${esc(t.title)}" data-action="todo-toggle" data-id="${esc(t.id)}" data-done="${t.done}"></button>
               <span class="grow${t.done ? ' done' : ''}">${esc(t.title)}</span>
               ${editButton(t.id, t.title)}
-              <button class="ghost" data-action="todo-delete" data-id="${esc(t.id)}" aria-label="Delete ${esc(t.title)}">✕</button>
+              <button class="icon danger" data-action="todo-delete" data-id="${esc(t.id)}" aria-label="Delete ${esc(t.title)}">${TRASH}</button>
             </li>`)).join('')}</ul>` : empty(`No ${name} tasks for this period.`)}
       </section>`;
   },
@@ -283,7 +287,7 @@ const screens = {
               <small>Qty ${esc(i.qty)}${i.price_cents != null ? ` · ✓ in trolley ${esc(formatRM(i.price_cents))}` : i.last_price_cents != null ? ` · last ${esc(formatRM(i.last_price_cents))}` : ''}</small></div>
             <button class="secondary" data-action="price-item" data-id="${esc(i.id)}">Price</button>
             ${editButton(i.id, i.name)}
-            <button class="ghost" data-action="drop-item" data-id="${esc(i.id)}" aria-label="Remove ${esc(i.name)}">✕</button>
+            <button class="icon danger" data-action="drop-item" data-id="${esc(i.id)}" aria-label="Remove ${esc(i.name)}">${TRASH}</button>
           </li>`)).join('')}</ul>` : empty('Your list is empty.')}
       </section>`;
   },
@@ -325,7 +329,7 @@ const screens = {
             <div class="grow"><strong>${esc(i.name)}</strong><small>${esc(i.qty)} × ${esc(formatRM(i.price_cents))}</small></div>
             <span class="amount">${esc(formatRM(lineTotal(i.price_cents, i.qty)))}</span>
             ${editButton(i.id, i.name)}
-            <button class="ghost" data-action="unprice" data-id="${esc(i.id)}" aria-label="Take out ${esc(i.name)}">✕</button>
+            <button class="icon danger" data-action="unprice" data-id="${esc(i.id)}" aria-label="Take out ${esc(i.name)}">${TRASH}</button>
           </li>`)).join('')}</ul>
           <button data-action="finish">Finish shopping</button>` : empty('Nothing priced yet.')}
       </section>`;
@@ -363,7 +367,7 @@ const screens = {
               ${r.url ? `<img src="${esc(r.url)}" alt="Receipt from ${esc(r.shop)}">` : '<small>No photo.</small>'}
             </details>
             ${editButton(r.id, r.shop)}
-            <button class="ghost" data-action="delete-receipt" data-id="${esc(r.id)}" aria-label="Delete receipt">✕</button>
+            <button class="icon danger" data-action="delete-receipt" data-id="${esc(r.id)}" aria-label="Delete receipt">${TRASH}</button>
           </li>`)).join('')}</ul>` : empty('No receipts yet.')}
       </section>`;
   },
