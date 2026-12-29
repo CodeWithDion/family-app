@@ -1,4 +1,4 @@
-# Our Family
+# Dion & Diana Family
 
 A phone-friendly family website: dashboard, income and expenses, grocery list,
 price scanner with running total, and receipts. Currency: RM. No build step.
