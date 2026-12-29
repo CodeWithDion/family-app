@@ -2,10 +2,10 @@ import {
   CATEGORIES, EXPENSE_GROUPS, PHOTO_ACCEPT, isPhotoFile, toCents, formatRM, lineTotal, cartItems, cartTotal,
   isoDate, shiftMonth, monthSummary, monthlyTrend,
   PERIODS, PERIOD_NAMES, periodStart, shiftPeriod, periodLabel, formatDate, autoSlash, parseDateInput,
-} from './logic.js?v=11';
-import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=11';
-import { createStore } from './store.js?v=11';
-import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=11';
+} from './logic.js?v=12';
+import { donutChart, selectSlice, trendChart, selectMonth } from './charts.js?v=12';
+import { createStore } from './store.js?v=12';
+import { startCamera, stopCamera, captureAim, readPrice } from './scanner.js?v=12';
 
 const view = document.getElementById('view');
 const tabs = document.getElementById('tabs');
@@ -96,6 +96,14 @@ const receiptEditRow = (r, category) => editRow('edit-receipt', r.id, `
   <label>Total paid (RM)<input name="total" inputmode="decimal" value="${(r.total_cents / 100).toFixed(2)}" required></label>
   ${editCategory('expense', category)}
   ${dateField(r.date)}`);
+
+/** The date moves the task to the day, week, month or year containing it. */
+const todoEditRow = (t) => editRow('edit-todo', t.id, `
+  <label>Task<input name="title" maxlength="100" value="${esc(t.title)}" required></label>
+  <label>List<select name="period">
+    ${PERIODS.map((p) => `<option value="${p}"${p === t.period ? ' selected' : ''}>${esc(PERIOD_NAMES[p])}</option>`).join('')}
+  </select></label>
+  ${dateField(t.period_start)}`);
 
 /** A typed dd/MM/yyyy box with a calendar button (the button's own date format follows the phone). */
 const dateField = (iso = isoDate()) => `
@@ -245,12 +253,13 @@ const screens = {
         ${tasks.length ? `
           <div class="progress" role="img" aria-label="${done} of ${tasks.length} done"><span style="width:${(done / tasks.length) * 100}%"></span></div>
           <small>${done} of ${tasks.length} done</small>
-          <ul class="list tasks">${tasks.map((t) => `
+          <ul class="list tasks">${tasks.map((t) => (t.id === state.editing ? todoEditRow(t) : `
             <li>
               <button class="check" role="checkbox" aria-checked="${t.done}" aria-label="${esc(t.title)}" data-action="todo-toggle" data-id="${esc(t.id)}" data-done="${t.done}"></button>
               <span class="grow${t.done ? ' done' : ''}">${esc(t.title)}</span>
+              ${editButton(t.id, t.title)}
               <button class="ghost" data-action="todo-delete" data-id="${esc(t.id)}" aria-label="Delete ${esc(t.title)}">✕</button>
-            </li>`).join('')}</ul>` : empty(`No ${name} tasks for this period.`)}
+            </li>`)).join('')}</ul>` : empty(`No ${name} tasks for this period.`)}
       </section>`;
   },
 
@@ -402,12 +411,13 @@ const actions = {
   edit: (el) => { state.editing = el.dataset.id; return render(); },
   'cancel-edit': () => { state.editing = ''; return render(); },
   'open-period': (el) => { state.todoPeriod = el.dataset.period; state.todoAnchor = isoDate(); },
-  'todo-period': (el) => { state.todoPeriod = el.dataset.period; return render(); },
+  'todo-period': (el) => { state.editing = ''; state.todoPeriod = el.dataset.period; return render(); },
   'todo-shift': (el) => {
+    state.editing = '';
     state.todoAnchor = shiftPeriod(state.todoPeriod, state.todoAnchor, Number(el.dataset.step));
     return render();
   },
-  'todo-now': () => { state.todoAnchor = isoDate(); return render(); },
+  'todo-now': () => { state.editing = ''; state.todoAnchor = isoDate(); return render(); },
   'todo-toggle': async (el) => {
     await store.update('todos', el.dataset.id, { done: el.dataset.done !== 'true' });
     await render();
@@ -517,6 +527,20 @@ const forms = {
     });
     state.editing = '';
     state.month = date.slice(0, 7);
+    toast('Saved');
+    await render();
+  },
+  async 'edit-todo'(form, data) {
+    const title = data.title.trim();
+    const date = parseDateInput(data.date);
+    if (!title) return toast('Type the task');
+    if (!date) return toast('Enter the date as dd/MM/yyyy');
+    await store.update('todos', form.dataset.id, {
+      title, period: data.period, period_start: periodStart(data.period, date),
+    });
+    state.editing = '';
+    state.todoPeriod = data.period; // follow the task to where it now is
+    state.todoAnchor = date;
     toast('Saved');
     await render();
   },
